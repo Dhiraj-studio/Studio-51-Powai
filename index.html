@@ -22,6 +22,10 @@
   .empty { text-align:center; color:var(--muted); padding:40px 20px 80px; }
   footer { text-align:center; padding:30px; font-size:13px; color:var(--muted); font-family:'Cormorant Garamond',serif; font-style:italic; }
   .wa { position:fixed; right:18px; bottom:18px; width:56px; height:56px; border-radius:50%; background:#25D366; display:flex; align-items:center; justify-content:center; box-shadow:0 4px 14px rgba(0,0,0,.3); z-index:5; }
+  .tabs { display:flex; gap:8px; overflow-x:auto; padding:0 14px 22px; max-width:1200px; margin:0 auto; scrollbar-width:none; }
+  .tabs::-webkit-scrollbar { display:none; }
+  .tabs button { flex:0 0 auto; border:1px solid var(--accent); background:transparent; color:var(--accent); padding:8px 18px; border-radius:999px; font:400 14px 'Poppins',sans-serif; cursor:pointer; white-space:nowrap; }
+  .tabs button.on { background:var(--accent); color:#fff; }
   /* Lightbox */
   #lb { position:fixed; inset:0; background:rgba(0,0,0,.92); display:none; align-items:center; justify-content:center; z-index:10; }
   #lb.open { display:flex; }
@@ -41,6 +45,7 @@
 </header>
 
 <main>
+  <nav class="tabs" id="tabs"></nav>
   <div class="gallery" id="gallery"></div>
   <div class="empty" id="empty" hidden>Photos jaldi aa rahi hain 💍</div>
 </main>
@@ -60,25 +65,74 @@
 
 <script>
   // 👉 Apni photos yahan list karo (photos/ folder me rakho)
-  const PHOTOS = [
-    "photos/01.jpg",
-    "photos/02.jpg",
-    // "photos/03.jpg",
+  // Har category ka ek folder hai. Folder me photos daalo, wo apne aap dikhengi.
+  const REPO = "Dhiraj-studio/Studio-51-Powai";
+  const CATS = [
+    { f: "portfolio",      t: "Portfolio" },
+    { f: "wedding",        t: "Wedding" },
+    { f: "pre-wedding",    t: "Pre-Wedding" },
+    { f: "engagement",     t: "Engagement" },
+    { f: "birthday-party", t: "Birthday Party" },
+    { f: "baby-shower",    t: "Baby Shower" },
+    { f: "new-born-baby",  t: "New Born Baby" },
+    { f: "events",         t: "Events" }
   ];
 
+  let PHOTOS = [];
+  let current = null;
+  const cache = {};
+
   const g = document.getElementById('gallery');
+  const emptyEl = document.getElementById('empty');
+  const tabsEl = document.getElementById('tabs');
   const lb = document.getElementById('lb');
   const lbimg = document.getElementById('lbimg');
   let idx = 0;
 
-  if (!PHOTOS.length) document.getElementById('empty').hidden = false;
+  function loadFolder(folder) {
+    if (cache[folder]) return Promise.resolve(cache[folder]);
+    return fetch('https://api.github.com/repos/' + REPO + '/contents/' + folder)
+      .then(r => r.json())
+      .then(files => {
+        if (!Array.isArray(files)) return [];
+        const list = files
+          .filter(f => /\.(jpe?g|png|webp|gif)$/i.test(f.name))
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map(f => folder + '/' + encodeURIComponent(f.name));
+        cache[folder] = list;
+        return list;
+      })
+      .catch(() => []);
+  }
 
-  PHOTOS.forEach((src, i) => {
-    const im = document.createElement('img');
-    im.src = src; im.loading = 'lazy'; im.alt = 'Wedding photo ' + (i + 1);
-    im.onclick = () => show(i);
-    g.appendChild(im);
+  function openCat(folder) {
+    current = folder;
+    history.replaceState(null, '', '#' + folder);
+    [...tabsEl.children].forEach(b => b.classList.toggle('on', b.dataset.f === folder));
+    g.innerHTML = '';
+    emptyEl.hidden = true;
+    loadFolder(folder).then(list => {
+      if (current !== folder) return;
+      PHOTOS = list;
+      if (!list.length) { emptyEl.hidden = false; return; }
+      list.forEach((src, i) => {
+        const im = document.createElement('img');
+        im.src = src; im.loading = 'lazy'; im.alt = folder + ' photo ' + (i + 1);
+        im.onclick = () => show(i);
+        g.appendChild(im);
+      });
+    });
+  }
+
+  CATS.forEach(c => {
+    const b = document.createElement('button');
+    b.textContent = c.t; b.dataset.f = c.f;
+    b.onclick = () => openCat(c.f);
+    tabsEl.appendChild(b);
   });
+
+  const start = location.hash.slice(1);
+  openCat(CATS.some(c => c.f === start) ? start : CATS[0].f);
 
   function show(i) {
     idx = (i + PHOTOS.length) % PHOTOS.length;
